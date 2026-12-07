@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Modern Healthcare Analytics</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f4;--surface:#fff;--ink:#12292f;--muted:#5b7076;--line:#d5e0e2;--teal:#0e7c86;--teal-soft:#cfe9eb;--risk:#d9534f;--warn:#e0a030;--ok:#2f9e6e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1b1e;--surface:#16272b;--ink:#e3eff1;--muted:#93aab0;--line:#264045;--teal:#3fb9c4;--teal-soft:#1f4a4f;--risk:#ef7b77;--warn:#e9b657;--ok:#58c28f}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1b1e;--surface:#16272b;--ink:#e3eff1;--muted:#93aab0;--line:#264045;--teal:#3fb9c4;--teal-soft:#1f4a4f;--risk:#ef7b77;--warn:#e9b657;--ok:#58c28f}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;padding:28px clamp(16px,4vw,48px) 12px}
+h1{margin:0;font-size:clamp(26px,4vw,38px);font-weight:700;letter-spacing:-.02em}
+header p{margin:4px 0 0;color:var(--muted)}
+.controls{display:flex;gap:10px;flex-wrap:wrap}
+select,input{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+select:focus-visible,input:focus-visible,th:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+main{padding:8px clamp(16px,4vw,48px) 48px;display:grid;gap:20px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.kpi{background:var(--surface);padding:16px 18px}
+.kpi b{display:block;font-size:30px;font-weight:700;line-height:1.1}
+.kpi span{color:var(--muted);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px}
+h2{margin:0 0 2px;font-size:18px}
+.sub{margin:0 0 12px;color:var(--muted);font-size:14px}
+svg{width:100%;height:auto;display:block}
+svg text{fill:var(--muted);font:12px "Source Sans 3",system-ui,sans-serif}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px;min-width:560px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{cursor:pointer;font-weight:600;color:var(--muted);user-select:none}
+.pill{display:inline-block;min-width:54px;text-align:center;padding:2px 10px;border-radius:99px;font-weight:600;font-size:13px;color:#10201f}
+.hi{background:var(--risk)}.md{background:var(--warn)}.lo{background:var(--ok)}
+.note{color:var(--muted);font-size:13px;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Modern Healthcare Analytics</h1>
+    <p>Hospital admissions, outcomes and patient risk at a glance. Sample data, regenerated on each load.</p>
+  </div>
+  <div class="controls">
+    <label><span class="sr" hidden>Department</span>
+      <select id="dept" aria-label="Department"></select></label>
+    <input id="q" type="search" placeholder="Search patient or ID" aria-label="Search patients">
+  </div>
+</header>
+<main>
+  <div class="kpis" id="kpis"></div>
+  <div class="grid">
+    <section><h2>Admissions per month</h2><p class="sub">Last 12 months</p><svg id="trend" viewBox="0 0 480 240" role="img" aria-label="Monthly admissions line chart"></svg></section>
+    <section><h2>Admissions by department</h2><p class="sub">Average length of stay in days is shown at the bar end</p><svg id="depts" viewBox="0 0 480 240" role="img" aria-label="Admissions by department bar chart"></svg></section>
+    <section><h2>Patients by age group</h2><p class="sub">Share of the selected patients</p><svg id="ages" viewBox="0 0 480 240" role="img" aria-label="Age distribution chart"></svg></section>
+  </div>
+  <section>
+    <h2>Patients to review</h2>
+    <p class="sub">Sorted by readmission risk. Select a column heading to sort.</p>
+    <div class="wrap"><table>
+      <thead><tr id="head"></tr></thead><tbody id="rows"></tbody>
+    </table></div>
+    <p class="note">Risk score = weighted sum of age, chronic conditions, prior admissions and length of stay. It is a teaching example, not a clinical tool.</p>
+  </section>
+</main>
+<script>
+// ---------- Sample data (seeded so charts stay stable within a session) ----------
+let seed = 42;
+const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+const pick = a => a[Math.floor(rnd() * a.length)];
+const DEPTS = ["Cardiology","Orthopedics","Pediatrics","Oncology","Emergency","Neurology"];
+const FIRST = ["Asha","Ravi","Meera","Kiran","Anil","Sana","Vikram","Neha","Imran","Priya","Arjun","Lakshmi","Rahul","Fatima","Suresh","Divya"];
+const LAST = ["Rao","Reddy","Khan","Sharma","Naidu","Iyer","Patel","Das","Singh","Menon","Joshi","Verma"];
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const now = new Date();
+const patients = Array.from({length: 320}, (_, i) => {
+  const dept = pick(DEPTS);
+  const age = dept === "Pediatrics" ? Math.floor(rnd()*17)+1 : Math.floor(rnd()*70)+18;
+  const chronic = Math.floor(rnd()*4), prior = Math.floor(rnd()*5);
+  const los = Math.max(1, Math.round(2 + rnd()*7 + (dept==="Oncology"?3:0) + chronic*0.6));
+  const risk = Math.min(99, Math.round(age*0.35 + chronic*9 + prior*7 + los*1.8 + rnd()*8));
+  const d = new Date(now.getFullYear(), now.getMonth() - Math.floor(rnd()*12), 1);
+  return {id:"P"+String(1000+i), name:pick(FIRST)+" "+pick(LAST), age, dept, chronic, prior, los, risk,
+          mKey:d.getFullYear()*12+d.getMonth(), mLabel:MONTHS[d.getMonth()]};
+});
+
+// ---------- State ----------
+const S = {dept:"All", q:"", sort:"risk", dir:-1};
+const $ = id => document.getElementById(id);
+const sel = $("dept");
+sel.innerHTML = ["All departments", ...DEPTS].map((d,i)=>`<option value="${i?d:"All"}">${d}</option>`).join("");
+sel.onchange = e => {S.dept = e.target.value; render();};
+$("q").oninput = e => {S.q = e.target.value.toLowerCase(); render();};
+
+const filtered = () => patients.filter(p => (S.dept==="All"||p.dept===S.dept) &&
+  (!S.q || p.name.toLowerCase().includes(S.q) || p.id.toLowerCase().includes(S.q)));
+
+// ---------- Chart helpers (inline SVG, no libraries) ----------
+const teal = "var(--teal)";
+function lineChart(el, labels, vals){
+  const W=480,H=240,l=34,r=10,t=14,b=26, max=Math.max(...vals,1)*1.15;
+  const x=i=>l+i*(W-l-r)/(vals.length-1), y=v=>H-b-(v/max)*(H-t-b);
+  let s="";
+  for(let k=0;k<=4;k++){const v=max*k/4;s+=`<line x1="${l}" x2="${W-r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${l-6}" y="${y(v)+4}" text-anchor="end">${Math.round(v)}</text>`;}
+  s+=`<polyline fill="none" stroke="${teal}" stroke-width="2.5" points="${vals.map((v,i)=>x(i)+","+y(v)).join(" ")}"/>`;
+  vals.forEach((v,i)=>{s+=`<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${teal}"><title>${labels[i]}: ${v}</title></circle><text x="${x(i)}" y="${H-8}" text-anchor="middle">${labels[i]}</text>`;});
+  el.innerHTML=s;
+}
+function barChart(el, rows, fmt){ // rows: [label, value, extra]
+  const W=480,H=240,l=96,r=70,t=8, rowH=(H-t)/rows.length, max=Math.max(...rows.map(x=>x[1]),1);
+  el.innerHTML = rows.map((rw,i)=>{
+    const w=(rw[1]/max)*(W-l-r), y=t+i*rowH+rowH*0.18, h=rowH*0.64;
+    return `<text x="${l-8}" y="${y+h/2+4}" text-anchor="end">${rw[0]}</text>
+      <rect x="${l}" y="${y}" width="${Math.max(w,2)}" height="${h}" rx="3" fill="${teal}"><title>${rw[0]}: ${fmt(rw)}</title></rect>
+      <text x="${l+w+6}" y="${y+h/2+4}">${fmt(rw)}</text>`;
+  }).join("");
+}
+
+// ---------- Render ----------
+function render(){
+  const P = filtered(), n = P.length || 1;
+  const avgLos = (P.reduce((a,p)=>a+p.los,0)/n).toFixed(1);
+  const high = P.filter(p=>p.risk>=60).length;
+  const avgAge = Math.round(P.reduce((a,p)=>a+p.age,0)/n);
+  $("kpis").innerHTML = [
+    [P.length,"Admissions"],[avgLos+" days","Average length of stay"],
+    [avgAge,"Average age"],[high+" ("+Math.round(high/n*100)+"%)","High risk, score 60+"]
+  ].map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join("");
+
+  // Monthly trend (last 12 months, oldest first)
+  const base = now.getFullYear()*12+now.getMonth(), labels=[], vals=[];
+  for(let m=base-11;m<=base;m++){labels.push(MONTHS[m%12]);vals.push(P.filter(p=>p.mKey===m).length);}
+  lineChart($("trend"), labels, vals);
+
+  // Department bars
+  const byDept = DEPTS.map(d=>{const g=P.filter(p=>p.dept===d);return [d,g.length,g.length?g.reduce((a,p)=>a+p.los,0)/g.length:0];});
+  barChart($("depts"), byDept, r=>`${r[1]} · ${r[2].toFixed(1)}d`);
+
+  // Age groups
+  const bands=[["0-17",0,17],["18-34",18,34],["35-49",35,49],["50-64",50,64],["65+",65,200]];
+  barChart($("ages"), bands.map(b=>[b[0],Math.round(P.filter(p=>p.age>=b[1]&&p.age<=b[2]).length/n*100)]), r=>r[1]+"%");
+
+  // Table
+  const cols=[["name","Patient"],["dept","Department"],["age","Age"],["chronic","Conditions"],["prior","Prior stays"],["los","Stay (days)"],["risk","Risk"]];
+  $("head").innerHTML = cols.map(c=>`<th tabindex="0" data-k="${c[0]}" aria-sort="${S.sort===c[0]?(S.dir>0?"ascending":"descending"):"none"}">${c[1]}${S.sort===c[0]?(S.dir>0?" ▲":" ▼"):""}</th>`).join("");
+  document.querySelectorAll("th").forEach(th=>{
+    const go=()=>{const k=th.dataset.k;S.dir=S.sort===k?-S.dir:-1;S.sort=k;render();};
+    th.onclick=go; th.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go();}};
+  });
+  const sorted=[...P].sort((a,b)=>{const A=a[S.sort],B=b[S.sort];return (typeof A==="string"?A.localeCompare(B):A-B)*S.dir;}).slice(0,12);
+  $("rows").innerHTML = sorted.length ? sorted.map(p=>{
+    const c=p.risk>=60?"hi":p.risk>=40?"md":"lo";
+    return `<tr><td>${p.name}<br><small style="color:var(--muted)">${p.id}</small></td><td>${p.dept}</td><td>${p.age}</td><td>${p.chronic}</td><td>${p.prior}</td><td>${p.los}</td><td><span class="pill ${c}">${p.risk}</span></td></tr>`;
+  }).join("") : `<tr><td colspan="7">No patients match. Clear the search or choose another department.</td></tr>`;
+}
+render();
+</script>
+</body>
+</html>
